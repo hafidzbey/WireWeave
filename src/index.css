@@ -1,0 +1,201 @@
+@import "tailwindcss";
+
+/* ── Google Material 3 · Green Tonal (Light) ─────────────────────────── */
+:root {
+  --m3-primary: #256a44;
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #8fd6a8;
+  --m3-on-primary-container: #00210f;
+  --m3-secondary: #4c6355;
+  --m3-on-secondary: #ffffff;
+  --m3-secondary-container: #cfe9d5;
+  --m3-on-secondary-container: #0a2013;
+  --m3-tertiary: #3a646d;
+  --m3-on-tertiary: #ffffff;
+  --m3-tertiary-container: #bce9f3;
+  --m3-on-tertiary-container: #001f25;
+  --m3-error: #ba1a1a;
+  --m3-on-error: #ffffff;
+  --m3-error-container: #ffdad6;
+  --m3-on-error-container: #410002;
+  --m3-background: #f7fbf3;
+  --m3-on-background: #191c18;
+  --m3-surface: #f7fbf3;
+  --m3-on-surface: #191c18;
+  --m3-surface-variant: #dee6db;
+  --m3-on-surface-variant: #424940;
+  --m3-outline: #727970;
+  --m3-outline-variant: #c2c9bf;
+  --m3-surface-container: #ebf1e7;
+  --m3-surface-container-low: #f1f6ed;
+  --m3-surface-container-high: #e5ebe1;
+  --m3-surface-container-highest: #dfe6db;
+  --m3-inverse-surface: #2e322c;
+  --m3-inverse-on-surface: #f0f1eb;
+  --m3-inverse-primary: #9fdcb4;
+  --m3-surface-tint: #256a44;
+}
+
+@layer base {
+  :root {
+    --font-display: "Google Sans", "Plus Jakarta Sans", system-ui, sans-serif;
+    --font-sans: "Roboto Flex", "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    color: var(--m3-on-surface);
+    background-color: var(--m3-background);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.tekna-canvas-dots {
+  background-color: #f6f8fb;
+  background-image: radial-gradient(circle, #cbd5e1 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Subtle custom scrollbars matching crisp SaaS inspector */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* ── Material 3 Component Classes · WireWeave (Light) ──────────────────
+   Pure CSS tokens bound to the M3 palette. Radius variants: buttons are
+   pills (rounded-full), cards are rounded-2xl (1rem). */
+.m3-app-bg {
+  background-color: var(--m3-background);
+}
+
+.m3-btn-primary {
+  background-color: var(--m3-primary);
+  color: var(--m3-on-primary);
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  padding: 0.5rem 1.1rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+.m3-btn-primary:hover {
+  background-color: var(--m3-secondary);
+}
+.m3-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.m3-btn-tonal {
+  background-color: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  padding: 0.5rem 1.1rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.m3-btn-tonal:hover {
+  background-color: color-mix(in srgb, var(--m3-secondary-container) 88%, #000);
+}
+
+.m3-btn-outline {
+  background-color: transparent;
+  color: var(--m3-primary);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 9999px;
+  padding: 0.5rem 1.1rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.m3-btn-outline:hover {
+  background-color: color-mix(in srgb, var(--m3-primary) 8%, transparent);
+  border-color: var(--m3-primary);
+}
+
+.m3-card {
+  background-color: var(--m3-surface);
+  color: var(--m3-on-surface);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 1rem;
+  box-shadow: 0 1px 3px rgba(25, 28, 24, 0.06);
+}
+
+.m3-chip-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background-color: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  border-radius: 9999px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.m3-chip-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background-color: var(--m3-error-container);
+  color: var(--m3-on-error-container);
+  border-radius: 9999px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.m3-input {
+  background-color: var(--m3-surface-container-low);
+  color: var(--m3-on-surface);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 9999px;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.82rem;
+}
+.m3-input:focus {
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 1px;
+  border-color: var(--m3-primary);
+}
+
+.m3-surface {
+  background-color: var(--m3-surface);
+  color: var(--m3-on-surface);
+  border: 1px solid var(--m3-outline-variant);
+}
