@@ -32,6 +32,7 @@ import { NodeInspector } from './components/NodeInspector';
 import { buildDefaultNode, type FunctionCatalogItem } from './components/NodeMeta';
 import { WorkflowCanvas } from './components/WorkflowCanvas';
 import { apiFetch, createRealtimeSocket, setAuthToken } from './lib/api';
+import { buildDemoWorkflows, isDemoToken } from './demo';
 import type {
   ApiKeyRecord,
   ArtifactRecord,
@@ -158,6 +159,18 @@ export default function App() {
 
   useEffect(() => {
     if (!token) return;
+    if (isDemoToken(token)) {
+      const demoWorkflows = buildDemoWorkflows();
+      setWorkflows(demoWorkflows);
+      setActiveWorkflowId(demoWorkflows[0].id);
+      setSelectedNodeId('sql_weather');
+      setCredentials([]);
+      setApiKeys([]);
+      setIngestedEvents([]);
+      setExecutions([]);
+      setArtifacts([]);
+      return;
+    }
     void loadWorkspaceData();
 
     const socket = createRealtimeSocket(token);
@@ -254,6 +267,7 @@ export default function App() {
 
   const saveTimerRef = useRef<number | null>(null);
   const persistWorkflow = useCallback((wf: WorkflowRecord) => {
+    if (wf.userId === 'demo') return; // demo edits stay local
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
       void apiFetch<{ workflow: WorkflowRecord }>(`/api/workflows/${wf.id}`, {
@@ -375,6 +389,28 @@ export default function App() {
 
   async function handleRunWorkflow(singleNodeId?: string, overridePayload?: Record<string, unknown>) {
     if (!activeWorkflow) return;
+    if (isDemoToken(token)) {
+      const now = new Date().toISOString();
+      setNodeRunStates(
+        Object.fromEntries(
+          activeWorkflow.nodes.map((n) => [
+            n.id,
+            {
+              nodeId: n.id,
+              nodeTitle: n.title,
+              kind: n.kind,
+              status: 'completed' as const,
+              startedAt: now,
+              finishedAt: now,
+              durationMs: 1,
+              output: { demo: true, note: 'Sample execution — no server run.' },
+            },
+          ])
+        )
+      );
+      showToast('ok', 'Demo mode: sample execution completed locally.');
+      return;
+    }
     setIsRunningWorkflow(true);
     setNodeRunStates({});
     try {
@@ -407,6 +443,20 @@ export default function App() {
   }
 
   async function handleCreateWorkflow() {
+    if (isDemoToken(token)) {
+      const demo = buildDemoWorkflows()[0];
+      const copy: WorkflowRecord = {
+        ...demo,
+        id: `demo-workflow-${Date.now()}`,
+        name: `Demo Workflow ${workflows.length + 1} (sample data)`,
+      };
+      setWorkflows((prev) => [copy, ...prev]);
+      setActiveWorkflowId(copy.id);
+      setSelectedNodeId(copy.nodes[0]?.id || null);
+      setNodeRunStates({});
+      setSidebarOpen(false);
+      return;
+    }
     const res = await apiFetch<{ workflow: WorkflowRecord }>('/api/workflows', {
       method: 'POST',
       body: JSON.stringify({ name: `Workflow ${workflows.length + 1}` }),
@@ -423,7 +473,9 @@ export default function App() {
       showToast('err', 'At least one workflow is required.');
       return;
     }
-    await apiFetch(`/api/workflows/${id}`, { method: 'DELETE' });
+    if (!isDemoToken(token)) {
+      await apiFetch(`/api/workflows/${id}`, { method: 'DELETE' });
+    }
     const remaining = workflows.filter((w) => w.id !== id);
     setWorkflows(remaining);
     if (activeWorkflowId === id && remaining[0]) {
@@ -433,10 +485,12 @@ export default function App() {
   }
 
   async function handleLogout() {
-    try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore
+    if (!isDemoToken(token)) {
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch {
+        // ignore
+      }
     }
     setAuthToken(null);
     setToken(null);
@@ -486,6 +540,11 @@ export default function App() {
             <span className="font-medium text-[#0F172A] truncate">
               {activeWorkflow?.name || 'Workflow'}
             </span>
+            {isDemoToken(token) && (
+              <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                Demo mode — sample workflow data
+              </span>
+            )}
           </nav>
         </div>
 
@@ -965,6 +1024,7 @@ export default function App() {
         credentials={credentials}
         onClose={() => setVaultModal((v) => ({ ...v, open: false }))}
         onRefresh={async () => {
+          if (isDemoToken(token)) return;
           const res = await apiFetch<{ credentials: CredentialRecord[] }>('/api/credentials');
           setCredentials(res.credentials);
         }}
@@ -978,6 +1038,7 @@ export default function App() {
         socketConnected={socketConnected}
         onClose={() => setIngestModalOpen(false)}
         onRefreshKeys={async () => {
+          if (isDemoToken(token)) return;
           const res = await apiFetch<{ keys: ApiKeyRecord[] }>('/api/keys');
           setApiKeys(res.keys);
         }}

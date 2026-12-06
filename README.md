@@ -19,6 +19,8 @@ Unite PostgreSQL queries, authenticated REST APIs, sandboxed JavaScript transfor
 
 ---
 
+> **Demo account:** `demo@wireweave.local` / `demo1234` — shown on the login screen with one-click access. Frontend-only demo with labeled sample data; it grants no server access.
+
 ## Interface & Visual Tour
 
 <p align="center">

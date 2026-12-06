@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, Database, Lock, Mail, User, Zap } from 'lucide-react';
 import { apiFetch, setAuthToken } from '../lib/api';
 import type { AuthUser } from '../shared/types';
+import { DEMO_EMAIL, DEMO_PASSWORD, DEMO_TOKEN, DEMO_USER } from '../demo';
 
 interface AuthViewProps {
   onAuthenticated: (user: AuthUser, token: string) => void;
@@ -15,8 +16,17 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  function enterDemo() {
+    setAuthToken(null);
+    onAuthenticated(DEMO_USER, DEMO_TOKEN);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (mode === 'login' && email.trim().toLowerCase() === DEMO_EMAIL && password === DEMO_PASSWORD) {
+      enterDemo();
+      return;
+    }
     setError(null);
     setLoading(true);
     try {
@@ -168,6 +178,19 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+
+          <div className="mt-5 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-[12.5px] text-amber-900">
+            <p className="font-semibold">Demo account</p>
+            <p className="mt-1 font-mono text-[12px]">{DEMO_EMAIL} / {DEMO_PASSWORD}</p>
+            <p className="mt-1">Frontend-only demo with sample workflow data — works when the API is unreachable, no server access.</p>
+            <button
+              type="button"
+              onClick={enterDemo}
+              className="mt-2.5 w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-600 text-white text-[13.5px] font-medium rounded-lg transition-colors"
+            >
+              Use demo account
+            </button>
+          </div>
 
           <div className="mt-5 pt-4 border-t border-[#F1F5F9] flex items-center gap-2 text-[12px] text-[#64748B]">
             <Database className="w-3.5 h-3.5 text-[#4B4DED] shrink-0" />
