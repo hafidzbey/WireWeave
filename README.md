@@ -4,6 +4,8 @@
 
 **Visual Data Orchestration & Workflow Automation Studio**
 
+**Live Demo:** https://wireweave.vercel.app (frontend demo with sample data; demo account on login page where shown)
+
 Unite PostgreSQL queries, authenticated REST APIs, sandboxed JavaScript transforms, AI/LLM reasoning, real-time WebSocket ingestion, and automated PDF/S3 exports on a single interactive canvas.
 
 [![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
