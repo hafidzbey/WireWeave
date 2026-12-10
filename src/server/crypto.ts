@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 
+// SECURITY (SECURITY_AUDIT.md #4): previously an ephemeral random key was used
+// silently when VAULT_ENCRYPTION_KEY was unset, which meant every credential
+// became permanently undecryptable after a restart. In production we now fail
+// fast at startup instead. Development keeps the ephemeral fallback so local
+// development is not blocked, but it logs a loud warning.
 const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
 
 function getVaultKey(): Buffer {
@@ -10,6 +15,17 @@ function getVaultKey(): Buffer {
     }
     return crypto.createHash('sha256').update(raw).digest();
   }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'VAULT_ENCRYPTION_KEY is not set. Refusing to start in production without a ' +
+        'persistent encryption key — credentials would be undecryptable after a restart. ' +
+        'Set VAULT_ENCRYPTION_KEY to a 64-char hex string or a strong passphrase.'
+    );
+  }
+  console.warn(
+    '[crypto] VAULT_ENCRYPTION_KEY is not set — using an EPHEMERAL key. ' +
+      'Encrypted credentials will NOT survive a restart. Set VAULT_ENCRYPTION_KEY.'
+  );
   return EPHEMERAL_FALLBACK_KEY;
 }
 

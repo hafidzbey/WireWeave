@@ -1,7 +1,9 @@
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { GoogleGenAI } from '@google/genai';
 import { and, eq } from 'drizzle-orm';
-import vm from 'node:vm';
+import { fork } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import pg from 'pg';
 import type { Server as SocketIOServer } from 'socket.io';
@@ -14,7 +16,7 @@ import type {
   WorkflowNode,
   WorkflowRecord,
 } from '../shared/types.js';
-import { assertSafeOutboundUrl } from './auth.js';
+import { assertSafeOutboundUrl, safeFetch } from './auth.js';
 import { decryptVaultSecret } from './crypto.js';
 
 const { Pool } = pg;
@@ -151,7 +153,7 @@ async function buildRestHeadersAndAuth(
       client_secret: String(secret.clientSecret || ''),
       ...(cfg.scope ? { scope: String(cfg.scope) } : {}),
     });
-    const tokenResp = await fetch(tokenUrl, {
+    const tokenResp = await safeFetch(tokenUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
@@ -170,43 +172,83 @@ async function buildRestHeadersAndAuth(
   return { headers, queryParams };
 }
 
+const SANDBOX_TIMEOUT_MS = 5000;
+
+// Run untrusted user JS in an ISOLATED child process (see SECURITY_AUDIT.md #1).
+// The child (`js-sandbox.mjs`) is spawned with an empty environment and
+// `--disallow-code-generation-from-strings`, and creates a locked-down vm context
+// with no host intrinsics — so `process`, `require`, `fetch`, and `eval`/`new
+// Function`/`Object.constructor` escapes are all unreachable. Returns a Promise;
+// rejects on timeout or sandbox error.
 function runSandboxedJs(
   code: string,
   input: unknown,
   nodes: Record<string, unknown>
-): unknown {
-  const noop = () => {};
-  const sandbox = {
-    input,
-    $input: input,
-    nodes,
-    console: { log: noop, info: noop, warn: noop, error: noop },
-    Math,
-    JSON,
-    Date,
-    Object,
-    Array,
-    String,
-    Number,
-    Boolean,
-    parseInt,
-    parseFloat,
-    isNaN,
-    isFinite,
-    __result: undefined as unknown,
-  };
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const sandboxPath = path.join(here, 'js-sandbox.mjs');
 
-  const context = vm.createContext(sandbox);
+    let child;
+    try {
+      child = fork(sandboxPath, [], {
+        // Empty env: child cannot see VAULT_ENCRYPTION_KEY / PGPASSWORD / etc.
+        env: {},
+        // Belt-and-suspenders alongside the in-context codeGeneration lock.
+        execArgv: ['--disallow-code-generation-from-strings'],
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        serialization: 'json',
+      });
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err)));
+      return;
+    }
 
-  // Detect named function declaration (e.g., function processWeatherData(...) { ... })
-  const fnMatch = code.match(/function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/);
-  const wrapped = fnMatch
-    ? `${code}\n__result = ${fnMatch[1]}(input, nodes);`
-    : `__result = (function(input, nodes) {\n${code}\n})(input, nodes);`;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGKILL');
+      reject(new Error('JavaScript node execution timed out.'));
+    }, SANDBOX_TIMEOUT_MS);
 
-  const script = new vm.Script(wrapped);
-  script.runInContext(context, { timeout: 2000 });
-  return sandbox.__result;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        child.kill();
+      } catch {
+        /* already exited */
+      }
+      fn();
+    };
+
+    child.on('message', (msg: { ok: boolean; result?: unknown; error?: string }) => {
+      finish(() => {
+        if (msg && msg.ok) resolve(msg.result);
+        else reject(new Error(msg?.error || 'Sandbox execution failed.'));
+      });
+    });
+
+    child.on('error', (err) => {
+      finish(() => reject(err));
+    });
+
+    child.on('exit', (codeNum, signal) => {
+      finish(() => {
+        if (!settled) {
+          reject(
+            new Error(
+              `Sandbox exited unexpectedly (code=${codeNum}, signal=${signal}).`
+            )
+          );
+        }
+      });
+    });
+
+    child.send({ code, input, nodes });
+  });
 }
 
 function generatePdfBuffer(title: string, payload: unknown): Promise<Buffer> {
@@ -329,10 +371,15 @@ async function executeSingleNode(
       try {
         const { text, values } = parameterizeSqlTemplate(rawQuery, ctx);
         if (isWorkspace) {
-          const lowered = rawQuery.toLowerCase();
+          // SECURITY (SECURITY_AUDIT.md #2): workspace SQL must be strictly
+          // read-only. The old regex blocklist was the only control and was
+          // bypassable (unicode-escape identifiers, `BEGIN READ WRITE`,
+          // multi-statement simple protocol). We now enforce read-only at the
+          // DATABASE level (`BEGIN READ ONLY`) so Postgres itself rejects any
+          // mutation, regardless of how the query is written.
           const forbidden =
-            /\b(users|sessions|api_keys|credentials|artifacts|workflow_executions|workflows|pg_catalog|information_schema|public\.|drop\s|truncate\s|alter\s|create\s|grant\s|revoke\s|copy\s)\b/i;
-          if (forbidden.test(lowered)) {
+            /\b(pg_catalog|information_schema)\b/i;
+          if (forbidden.test(rawQuery)) {
             throw new Error(
               'Workspace SQL queries may only query your weather_data and ingested_events tables.'
             );
@@ -342,10 +389,22 @@ async function executeSingleNode(
               'Workspace SQL (Northwinds DB) supports read-only SELECT queries. Connect an external PostgreSQL datasource for write statements.'
             );
           }
+          // Block multiple statements. Parameterized queries ($1 placeholders)
+          // already force the extended protocol (single statement), but we reject
+          // stray semicolons defensively so a non-parameterized query cannot fall
+          // back to the simple protocol and smuggle a second statement.
+          const withoutStrings = rawQuery.replace(/'(?:[^']|'')*'/g, "''");
+          if (/;\s*\S/.test(withoutStrings)) {
+            throw new Error(
+              'Multiple SQL statements are not allowed in a single workspace query.'
+            );
+          }
 
           const client = await pool.connect();
           try {
-            await client.query('BEGIN READ WRITE');
+            // READ ONLY: Postgres rejects UPDATE/DELETE/INSERT/DDL inside this
+            // transaction even if a WHERE/regex check were bypassed.
+            await client.query('BEGIN READ ONLY');
             await client.query(
               'CREATE TEMP TABLE weather_data ON COMMIT DROP AS SELECT id, location, date, temperature, condition, humidity, wind_speed, source, created_at FROM public.weather_data WHERE user_id = $1',
               [userId]
@@ -411,7 +470,7 @@ async function executeSingleNode(
         headers['Content-Type'] = 'application/json';
       }
 
-      const resp = await fetch(parsedUrl.toString(), {
+      const resp = await safeFetch(parsedUrl.toString(), {
         method,
         headers,
         body: bodyStr,
@@ -449,7 +508,7 @@ async function executeSingleNode(
         result = { output: upstreamInput ?? null };
         break;
       }
-      const computed = runSandboxedJs(code, upstreamInput, nodeOutputs);
+      const computed = await runSandboxedJs(code, upstreamInput, nodeOutputs);
       result = { output: computed };
       break;
     }
@@ -478,7 +537,7 @@ async function executeSingleNode(
         const endpoint = String(cfg.baseUrl || 'https://api.openai.com/v1/chat/completions');
         await assertSafeOutboundUrl(endpoint);
         const model = node.config.model || String(cfg.defaultModel || 'gpt-4o-mini');
-        const resp = await fetch(endpoint, {
+        const resp = await safeFetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -553,7 +612,7 @@ async function executeSingleNode(
     case 'condition': {
       const expr = (node.config.expression || 'true').trim();
       const evaluated = Boolean(
-        runSandboxedJs(`return Boolean(${expr});`, upstreamInput, nodeOutputs)
+        await runSandboxedJs(`return Boolean(${expr});`, upstreamInput, nodeOutputs)
       );
       result = {
         output: {
@@ -570,7 +629,7 @@ async function executeSingleNode(
       let triggered = true;
       if (conditionExpr) {
         triggered = Boolean(
-          runSandboxedJs(`return Boolean(${conditionExpr});`, upstreamInput, nodeOutputs)
+          await runSandboxedJs(`return Boolean(${conditionExpr});`, upstreamInput, nodeOutputs)
         );
       }
 
@@ -602,7 +661,7 @@ async function executeSingleNode(
           const webhookUrl = String(secret.webhookUrl || '');
           if (webhookUrl) {
             await assertSafeOutboundUrl(webhookUrl);
-            await fetch(webhookUrl, {
+            await safeFetch(webhookUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(alertPayload),
